@@ -194,6 +194,30 @@
     letter-spacing: 0.5px;
   }
   .hint::before { content: '$ '; }
+
+  .qr-wrap {
+    background: #fff;
+    border-radius: 10px;
+    padding: 10px 10px 8px;
+    margin: 16px auto 6px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    box-shadow: 0 0 18px rgba(34,197,94,0.45);
+  }
+  .qr-img {
+    width: clamp(96px, 24vw, 150px);
+    height: clamp(96px, 24vw, 150px);
+    display: block;
+    image-rendering: pixelated;
+  }
+  .qr-caption {
+    font-family: var(--term-font);
+    color: #06111f;
+    font-size: clamp(10px, 1.8vw, 12px);
+    margin: 6px 0 0;
+    letter-spacing: 0.5px;
+  }
 </style>
 </head>
 <body>
@@ -237,7 +261,12 @@
     <div class="record">&gt; meta_alcanzada.exe 🏁</div>
     <div class="score-line">puntaje <span id="winScore">00000</span></div>
     <div class="score-line">mejor_puntaje <span id="winBest">00000</span></div>
-    <button class="btn" id="playAgainBtn" style="margin-top:18px;">↻ jugar de nuevo</button>
+    <div id="qrWrap" class="qr-wrap">
+      <img id="winQr" class="qr-img" alt="QR Instagram AEIS"
+           src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=https%3A%2F%2Fwww.instagram.com%2Faeis_epn%2F">
+      <p class="qr-caption">síguenos &middot; @aeis_epn</p>
+    </div>
+    <button class="btn" id="playAgainBtn">↻ jugar de nuevo</button>
     <p class="hint">espacio / click / toca para jugar de nuevo</p>
   </div>
 </div>
@@ -251,11 +280,39 @@
   const ctx = canvas.getContext('2d');
   let W = 0, H = 0;
 
+  // every spatial/physics constant is derived from this instead of being a
+  // fixed pixel value, so the game keeps the same proportions and feel on a
+  // narrow phone screen as on a wide desktop one instead of feeling huge/tiny.
+  const REF_WIDTH = 800;
+  let uiScale = 1;
+  let GROUND_HEIGHT, FOOT_OFFSET, GRAVITY, JUMP_VELOCITY, HIT_RADIUS,
+    RUN_TARGET_WIDTH, BASE_SPEED, MAX_SPEED, SPEED_RAMP, LEVEL_LENGTH;
+
+  function S(v) { return v * uiScale; }
+
+  function applyScale() {
+    uiScale = Math.max(0.42, Math.min(W / REF_WIDTH, 1.15));
+    GROUND_HEIGHT = S(90);
+    FOOT_OFFSET = S(30);
+    GRAVITY = S(2000);
+    JUMP_VELOCITY = -S(700);
+    HIT_RADIUS = S(28);
+    RUN_TARGET_WIDTH = S(210);
+    BASE_SPEED = S(230);
+    MAX_SPEED = S(620);
+    SPEED_RAMP = S(2.1);
+    LEVEL_LENGTH = S(16000);
+  }
+
   function resize() {
     W = canvas.width = window.innerWidth;
     H = canvas.height = window.innerHeight;
-    // smooth shapes, but keep the hand-drawn CyberCuy sprite crisp (not blurry) when scaled
-    ctx.imageSmoothingEnabled = false;
+    // the source art is higher-res than its on-screen size now, so smoothing
+    // gives a cleaner downscaled (and properly upscaled on big screens) look
+    // instead of the noisy/blocky edges plain nearest-neighbour produced.
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    applyScale();
   }
   window.addEventListener('resize', resize);
   resize();
@@ -277,6 +334,11 @@
   const winScore = document.getElementById('winScore');
   const winBest = document.getElementById('winBest');
   const playAgainBtn = document.getElementById('playAgainBtn');
+  const qrWrap = document.getElementById('qrWrap');
+  const winQr = document.getElementById('winQr');
+  // the QR comes from a third-party generator — if that service is ever down,
+  // hide the card instead of leaving a broken-image icon on the win screen
+  winQr.addEventListener('error', () => qrWrap.classList.add('hidden'), { once: true });
 
   /* ---------- Audio (WebAudio, no external files) ---------- */
   let audioCtx = null;
@@ -326,7 +388,6 @@
   // six-frame running cycle, now in the same pink rainbow-trail costume as
   // the flying frames, so the look is consistent with the rest of the brand art.
   const RUN_FRAMES = ['run_1', 'run_2', 'run_3', 'run_4', 'run_5', 'run_6'];
-  const RUN_TARGET_WIDTH = 190;
   const RUN_ANCHOR = {
     run_1: [0.5017, 0.4585], run_2: [0.4986, 0.4612], run_3: [0.4985, 0.4472],
     run_4: [0.5077, 0.4766], run_5: [0.5084, 0.4555], run_6: [0.5042, 0.4682]
@@ -365,27 +426,20 @@
     ctx.translate(x, y);
     ctx.rotate(tilt);
     ctx.fillStyle = '#caa06a';
-    roundRect(-26, -18, 52, 36, 14);
+    roundRect(-S(26), -S(18), S(52), S(36), S(14));
     ctx.fill();
     ctx.restore();
   }
 
   /* ---------- Game constants ---------- */
-  const GROUND_HEIGHT = 90;
-  const FOOT_OFFSET = 30; // distance from the sprite anchor down to its feet
-  const GRAVITY = 2000;
-  const JUMP_VELOCITY = -700;
+  // (GROUND_HEIGHT, FOOT_OFFSET, GRAVITY, JUMP_VELOCITY, HIT_RADIUS, BASE_SPEED,
+  // MAX_SPEED, SPEED_RAMP, LEVEL_LENGTH, RUN_TARGET_WIDTH all come from applyScale())
   const HOLD_GRAVITY_MULT = 0.45; // lighter gravity while rising + held = jump higher
-  const HIT_RADIUS = 28;
   const RUN_FPS = 12;
   const RUN_FPS_TURBO = 20;
-  const BASE_SPEED = 230;
-  const MAX_SPEED = 620;
-  const SPEED_RAMP = 2.1;
   const SCORE_PER_DIST = 0.05;
   const STAR_SCORE = 15;
   const WIN_BONUS = 200;
-  const LEVEL_LENGTH = 16000; // total distance to run to reach the goal flag
   const BEST_KEY = 'cybercuy_highscore';
 
   /* ---------- State ---------- */
@@ -399,7 +453,8 @@
   bestVal.textContent = pad(best);
 
   let player, meteors, collectStars, particles, bgStars, groundSpecks, goal;
-  let meteorTimer, starTimer, shakeTime, shakeMag;
+  let pits, platforms;
+  let meteorTimer, starTimer, featureTimer, shakeTime, shakeMag;
   let spinTimer, turboTimer, starCombo;
   let gameOverTimeoutId = null;
 
@@ -407,6 +462,19 @@
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function groundLineY() { return H - GROUND_HEIGHT; }
   function standY() { return groundLineY() - FOOT_OFFSET; }
+
+  // what's under the player's fixed x right now: a platform's resting height,
+  // the base ground, or nothing (a pit — keep falling). Platforms win ties
+  // over pits since they never legitimately overlap in normal spawning.
+  function getFloorAt(x) {
+    for (const p of platforms) {
+      if (x >= p.x && x <= p.x + p.width) return p.standY;
+    }
+    for (const p of pits) {
+      if (x >= p.x && x <= p.x + p.width) return null;
+    }
+    return standY();
+  }
 
   function initBgStars() {
     bgStars = [];
@@ -431,18 +499,25 @@
     }
   }
   initGroundSpecks();
+  // drawGround() iterates pits every frame from page load, before the first
+  // resetGame() ever runs, so these need a real array immediately too.
+  pits = [];
+  platforms = [];
 
   function resetGame() {
-    player = { x: Math.max(110, W * 0.18), y: standY(), vy: 0, grounded: true };
+    player = { x: Math.max(S(110), W * 0.18), y: standY(), vy: 0, grounded: true };
     meteors = [];
     collectStars = [];
     particles = [];
+    pits = [];
+    platforms = [];
     elapsed = 0;
     score = 0;
     distance = 0;
     goal = { x: 0, y: 0, spawned: false, reached: false };
     meteorTimer = 1.0;
     starTimer = 0.6;
+    featureTimer = 3.0;
     shakeTime = 0;
     shakeMag = 0;
     spinTimer = 0;
@@ -550,7 +625,7 @@
 
   /* ---------- Spawning ---------- */
   function spawnMeteor() {
-    const r = rand(20, 38);
+    const r = S(rand(20, 38));
     const pointCount = 9 + Math.floor(rand(0, 3));
     const shape = [];
     for (let i = 0; i < pointCount; i++) {
@@ -570,8 +645,20 @@
     });
   }
   function spawnStar() {
-    const y = groundLineY() - rand(85, 190);
-    collectStars.push({ x: W + 20, y, r: 13, t: rand(0, 10) });
+    const y = groundLineY() - S(rand(85, 190));
+    collectStars.push({ x: W + 20, y, r: S(13), t: rand(0, 10) });
+  }
+  function spawnPit() {
+    const width = S(rand(70, 120));
+    pits.push({ x: W + width, width });
+  }
+  function spawnPlatform() {
+    const width = S(rand(150, 230));
+    const surfaceY = groundLineY() - S(rand(95, 150));
+    platforms.push({ x: W + width, width, standY: surfaceY - FOOT_OFFSET, surfaceY });
+    if (Math.random() < 0.6) {
+      collectStars.push({ x: W + width * 0.5, y: surfaceY - S(55), r: S(13), t: rand(0, 10) });
+    }
   }
   function spawnParticles(x, y, color, count, speed) {
     for (let i = 0; i < count; i++) {
@@ -624,39 +711,73 @@
       ctx.arc(c.x, lineY + c.y, c.r, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // punch pit gaps out of the ground strip, with a danger-glow lip on each edge
+    for (const p of pits) {
+      const gx = Math.max(0, p.x), gw = Math.min(W, p.x + p.width) - gx;
+      if (gw <= 0) continue;
+      ctx.fillStyle = '#03040a';
+      ctx.fillRect(gx, lineY, gw, GROUND_HEIGHT + 4);
+      ctx.fillStyle = 'rgba(255,90,70,0.55)';
+      ctx.fillRect(p.x - 2, lineY, 3, GROUND_HEIGHT);
+      ctx.fillRect(p.x + p.width - 1, lineY, 3, GROUND_HEIGHT);
+    }
+  }
+
+  function drawPlatforms() {
+    for (const p of platforms) {
+      ctx.save();
+      ctx.translate(p.x, p.surfaceY);
+      const grad = ctx.createLinearGradient(0, -S(6), 0, S(12));
+      grad.addColorStop(0, '#8a7ab0');
+      grad.addColorStop(1, '#352c4d');
+      ctx.fillStyle = grad;
+      roundRect(0, -S(6), p.width, S(18), S(6));
+      ctx.fill();
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = S(1.5);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      for (let i = S(14); i < p.width; i += S(26)) {
+        ctx.beginPath();
+        ctx.arc(i, S(6), S(2), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   function drawGoal(g) {
     if (!g.spawned) return;
-    const poleH = 170;
+    const poleH = S(170);
     ctx.save();
-    ctx.translate(g.x, g.y + 95); // base sits on the ground line
+    ctx.translate(g.x, g.y); // base sits on the ground line
 
     ctx.strokeStyle = '#cfd8e8';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = S(5);
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(0, -poleH);
     ctx.stroke();
 
     ctx.shadowColor = 'rgba(34,197,94,0.9)';
-    ctx.shadowBlur = 18;
+    ctx.shadowBlur = S(18);
     ctx.fillStyle = '#22c55e';
     ctx.beginPath();
-    ctx.arc(0, -poleH, 8, 0, Math.PI * 2);
+    ctx.arc(0, -poleH, S(8), 0, Math.PI * 2);
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    const flagW = 54, flagH = 36;
+    const flagW = S(54), flagH = S(36);
     ctx.save();
-    ctx.translate(2, -poleH + 12);
+    ctx.translate(S(2), -poleH + S(12));
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(flagW, flagH * 0.28);
     ctx.lineTo(0, flagH);
     ctx.closePath();
     ctx.clip();
-    const cell = 9;
+    const cell = S(9);
     for (let yy = 0; yy < flagH; yy += cell) {
       for (let xx = 0; xx < flagW; xx += cell) {
         const even = ((xx / cell | 0) + (yy / cell | 0)) % 2 === 0;
@@ -762,12 +883,30 @@
 
     // player physics: a real gravity arc (Mario-style jump), not a glide.
     // Holding the button while rising softens gravity for a taller jump.
+    if (player.grounded) {
+      const floorNow = getFloorAt(player.x);
+      if (floorNow === null) {
+        player.grounded = false; // the ground just vanished under them — a pit
+      } else {
+        player.y = floorNow; // snap to a platform's height as it scrolls in/out
+      }
+    }
     if (!player.grounded) {
+      const prevY = player.y;
       const g = (player.vy < 0 && isHolding) ? GRAVITY * HOLD_GRAVITY_MULT : GRAVITY;
       player.vy += g * dt;
       player.y += player.vy * dt;
-      const floor = standY();
-      if (player.y >= floor) { player.y = floor; player.vy = 0; player.grounded = true; }
+      const landY = getFloorAt(player.x);
+      // only land if actually crossing the surface from above this frame —
+      // otherwise a narrow pit "catches" the player the instant its trailing
+      // edge clears, since they're already sitting below the old floor's y
+      if (landY !== null && player.vy >= 0 && prevY <= landY && player.y >= landY) {
+        player.y = landY; player.vy = 0; player.grounded = true;
+      } else if (player.y > standY() + S(260)) {
+        spawnParticles(player.x, groundLineY(), '#8888ff', 16, 170);
+        endGame();
+        return speed;
+      }
     }
 
     if (spinTimer > 0) spinTimer -= dt;
@@ -791,12 +930,27 @@
         spawnStar();
         starTimer = clamp(1.0 - elapsed * 0.008, 0.5, 1.0) + rand(0, 0.5);
       }
+      featureTimer -= dt;
+      if (featureTimer <= 0) {
+        if (Math.random() < 0.5) spawnPit(); else spawnPlatform();
+        featureTimer = clamp(5 - elapsed * 0.015, 2.8, 5) + rand(0, 1.5);
+      }
+    }
+
+    // pits and platforms scroll like everything else in the world
+    for (let i = pits.length - 1; i >= 0; i--) {
+      pits[i].x -= speed * dt;
+      if (pits[i].x + pits[i].width < -30) pits.splice(i, 1);
+    }
+    for (let i = platforms.length - 1; i >= 0; i--) {
+      platforms[i].x -= speed * dt;
+      if (platforms[i].x + platforms[i].width < -30) platforms.splice(i, 1);
     }
 
     // goal flag
-    if (!goal.spawned && LEVEL_LENGTH - distance <= W + 80) {
-      goal.x = W + 80;
-      goal.y = groundLineY() - 95;
+    if (!goal.spawned && LEVEL_LENGTH - distance <= W + S(80)) {
+      goal.x = W + S(80);
+      goal.y = groundLineY();
       goal.spawned = true;
     }
     if (goal.spawned && !goal.reached) {
@@ -891,11 +1045,12 @@
     drawGround(dt, bgSpeed);
 
     if (state === 'playing' || state === 'gameover' || state === 'win') {
+      drawPlatforms();
       for (const m of meteors) drawMeteor(m);
       drawGoal(goal);
       for (const s of collectStars) drawStarShape(s);
       drawParticles();
-      const tilt = player.grounded ? 0 : clamp(player.vy * 0.0011, -0.5, 0.55);
+      const tilt = player.grounded ? 0 : clamp((player.vy / uiScale) * 0.0011, -0.5, 0.55);
       const fps = turboTimer > 0 ? RUN_FPS_TURBO : RUN_FPS;
       const frameIndex = Math.floor(elapsed * fps);
       if (!drawRunner(frameIndex, player.x, player.y, tilt, state === 'gameover')) {
