@@ -207,6 +207,7 @@
   <div id="hud" class="hidden">
     <div class="hud-line">PUNTAJE <span id="scoreVal">00000</span></div>
     <div class="hud-line">MEJOR&nbsp;&nbsp; <span id="bestVal">00000</span></div>
+    <div class="hud-line">META&nbsp;&nbsp;&nbsp;&nbsp; <span id="progressVal">0%</span></div>
   </div>
 
   <div id="muteBtn" title="Silenciar / activar sonido">🔊</div>
@@ -215,8 +216,8 @@
     <div class="title-sub rainbow-text">AEIS 2026 • 2027</div>
     <h1 class="title-big rainbow-text">CyberCuy<span class="cursor">_</span></h1>
     <p class="tagline">
-      ¡Corre por la superficie espacial! Salta para esquivar las <b>☄ rocas</b>
-      y recolecta <b>★ estrellas</b> en el aire. ¡Cuanto más lejos llegues, más rápido se pone!
+      ¡Corre por la superficie espacial y llega a la <b>🏁 meta</b>! Salta para esquivar las
+      <b>☄ rocas</b> y recolecta <b>★ estrellas</b> en el aire. ¡Cuanto más avances, más rápido se pone!
     </p>
     <button class="btn" id="startBtn">▶ jugar</button>
     <p class="hint">espacio / flecha ↑ / toca para saltar &middot; mantén pulsado para saltar más alto</p>
@@ -229,6 +230,15 @@
     <div class="score-line">mejor_puntaje <span id="finalBest">00000</span></div>
     <button class="btn" id="retryBtn" style="margin-top:18px;">↻ reintentar</button>
     <p class="hint">espacio / click / toca para reintentar</p>
+  </div>
+
+  <div id="winScreen" class="overlay hidden">
+    <h1 class="title-big rainbow-text" style="font-size: clamp(26px,6.5vw,56px);">nivel_completo<span class="cursor">_</span></h1>
+    <div class="record">&gt; meta_alcanzada.exe 🏁</div>
+    <div class="score-line">puntaje <span id="winScore">00000</span></div>
+    <div class="score-line">mejor_puntaje <span id="winBest">00000</span></div>
+    <button class="btn" id="playAgainBtn" style="margin-top:18px;">↻ jugar de nuevo</button>
+    <p class="hint">espacio / click / toca para jugar de nuevo</p>
   </div>
 </div>
 
@@ -254,6 +264,7 @@
   const hud = document.getElementById('hud');
   const scoreVal = document.getElementById('scoreVal');
   const bestVal = document.getElementById('bestVal');
+  const progressVal = document.getElementById('progressVal');
   const startScreen = document.getElementById('startScreen');
   const gameOverScreen = document.getElementById('gameOverScreen');
   const finalScore = document.getElementById('finalScore');
@@ -262,6 +273,10 @@
   const startBtn = document.getElementById('startBtn');
   const retryBtn = document.getElementById('retryBtn');
   const muteBtn = document.getElementById('muteBtn');
+  const winScreen = document.getElementById('winScreen');
+  const winScore = document.getElementById('winScore');
+  const winBest = document.getElementById('winBest');
+  const playAgainBtn = document.getElementById('playAgainBtn');
 
   /* ---------- Audio (WebAudio, no external files) ---------- */
   let audioCtx = null;
@@ -294,6 +309,11 @@
     setTimeout(() => beep(90, 0.25, 'square', 0.15, 30), 40);
   }
   function sfxStart() { beep(660, 0.1, 'triangle', 0.15, 990); }
+  function sfxWin() {
+    beep(660, 0.12, 'triangle', 0.16, 880);
+    setTimeout(() => beep(880, 0.12, 'triangle', 0.16, 1320), 110);
+    setTimeout(() => beep(1320, 0.22, 'triangle', 0.18, 1760), 220);
+  }
 
   function updateMuteIcon() { muteBtn.textContent = muted ? '🔇' : '🔊'; }
   muteBtn.addEventListener('click', () => {
@@ -303,13 +323,13 @@
   });
 
   /* ---------- CyberCuy runner sprites ---------- */
-  // six-frame running cycle, no flying costume — same look on the ground,
-  // in the air, hurt, or idle, so the character reads as one consistent animal.
+  // six-frame running cycle, now in the same pink rainbow-trail costume as
+  // the flying frames, so the look is consistent with the rest of the brand art.
   const RUN_FRAMES = ['run_1', 'run_2', 'run_3', 'run_4', 'run_5', 'run_6'];
-  const RUN_TARGET_WIDTH = 150;
+  const RUN_TARGET_WIDTH = 190;
   const RUN_ANCHOR = {
-    run_1: [0.5477, 0.4911], run_2: [0.5585, 0.4873], run_3: [0.5553, 0.4987],
-    run_4: [0.5615, 0.4909], run_5: [0.5465, 0.4791], run_6: [0.5330, 0.4954]
+    run_1: [0.5017, 0.4585], run_2: [0.4986, 0.4612], run_3: [0.4985, 0.4472],
+    run_4: [0.5077, 0.4766], run_5: [0.5084, 0.4555], run_6: [0.5042, 0.4682]
   };
   const sprites = {};
   for (const name of RUN_FRAMES) {
@@ -364,18 +384,21 @@
   const SPEED_RAMP = 2.1;
   const SCORE_PER_DIST = 0.05;
   const STAR_SCORE = 15;
+  const WIN_BONUS = 200;
+  const LEVEL_LENGTH = 16000; // total distance to run to reach the goal flag
   const BEST_KEY = 'cybercuy_highscore';
 
   /* ---------- State ---------- */
-  let state = 'start'; // 'start' | 'playing' | 'gameover'
+  let state = 'start'; // 'start' | 'playing' | 'gameover' | 'win'
   let isHolding = false;
   let elapsed = 0;
   let score = 0;
+  let distance = 0;
   let best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10);
   function pad(n) { return String(n).padStart(5, '0'); }
   bestVal.textContent = pad(best);
 
-  let player, meteors, collectStars, particles, bgStars, groundSpecks;
+  let player, meteors, collectStars, particles, bgStars, groundSpecks, goal;
   let meteorTimer, starTimer, shakeTime, shakeMag;
   let spinTimer, turboTimer, starCombo;
   let gameOverTimeoutId = null;
@@ -416,6 +439,8 @@
     particles = [];
     elapsed = 0;
     score = 0;
+    distance = 0;
+    goal = { x: 0, y: 0, spawned: false, reached: false };
     meteorTimer = 1.0;
     starTimer = 0.6;
     shakeTime = 0;
@@ -429,7 +454,7 @@
   function setHold(v) { isHolding = v; }
 
   function handleActivateKey() {
-    if (state === 'start' || state === 'gameover') startGame();
+    if (state === 'start' || state === 'gameover' || state === 'win') startGame();
   }
 
   function tryJump() {
@@ -475,6 +500,7 @@
 
   startBtn.addEventListener('click', () => { ensureAudio(); startGame(); });
   retryBtn.addEventListener('click', () => { ensureAudio(); startGame(); });
+  playAgainBtn.addEventListener('click', () => { ensureAudio(); startGame(); });
 
   function startGame() {
     clearTimeout(gameOverTimeoutId);
@@ -483,6 +509,7 @@
     state = 'playing';
     startScreen.classList.add('hidden');
     gameOverScreen.classList.add('hidden');
+    winScreen.classList.add('hidden');
     hud.classList.remove('hidden');
   }
 
@@ -504,6 +531,21 @@
       // which would otherwise pop the game-over screen back up mid-game
       if (state === 'gameover') gameOverScreen.classList.remove('hidden');
     }, 350);
+  }
+
+  function winGame() {
+    state = 'win';
+    sfxWin();
+    score += WIN_BONUS;
+    spawnParticles(player.x, player.y, '#22c55e', 26, 260);
+    spawnParticles(player.x, player.y, '#ffe23b', 18, 220);
+    hud.classList.add('hidden');
+    const finalScoreInt = Math.floor(score);
+    if (finalScoreInt > best) { best = finalScoreInt; localStorage.setItem(BEST_KEY, String(best)); }
+    winScore.textContent = pad(finalScoreInt);
+    winBest.textContent = pad(best);
+    bestVal.textContent = pad(best);
+    setTimeout(() => { if (state === 'win') winScreen.classList.remove('hidden'); }, 400);
   }
 
   /* ---------- Spawning ---------- */
@@ -582,6 +624,48 @@
       ctx.arc(c.x, lineY + c.y, c.r, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  function drawGoal(g) {
+    if (!g.spawned) return;
+    const poleH = 170;
+    ctx.save();
+    ctx.translate(g.x, g.y + 95); // base sits on the ground line
+
+    ctx.strokeStyle = '#cfd8e8';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -poleH);
+    ctx.stroke();
+
+    ctx.shadowColor = 'rgba(34,197,94,0.9)';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.arc(0, -poleH, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    const flagW = 54, flagH = 36;
+    ctx.save();
+    ctx.translate(2, -poleH + 12);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(flagW, flagH * 0.28);
+    ctx.lineTo(0, flagH);
+    ctx.closePath();
+    ctx.clip();
+    const cell = 9;
+    for (let yy = 0; yy < flagH; yy += cell) {
+      for (let xx = 0; xx < flagW; xx += cell) {
+        const even = ((xx / cell | 0) + (yy / cell | 0)) % 2 === 0;
+        ctx.fillStyle = even ? '#ffffff' : '#22c55e';
+        ctx.fillRect(xx, yy, cell, cell);
+      }
+    }
+    ctx.restore();
+    ctx.restore();
   }
 
   function roundRect(x, y, w, h, r) {
@@ -673,6 +757,8 @@
   function update(dt) {
     elapsed += dt;
     const speed = clamp(BASE_SPEED + elapsed * SPEED_RAMP, BASE_SPEED, MAX_SPEED);
+    distance += speed * dt;
+    progressVal.textContent = Math.min(100, Math.floor((distance / LEVEL_LENGTH) * 100)) + '%';
 
     // player physics: a real gravity arc (Mario-style jump), not a glide.
     // Holding the button while rising softens gravity for a taller jump.
@@ -692,16 +778,34 @@
       }
     }
 
-    // spawn timers
-    meteorTimer -= dt;
-    if (meteorTimer <= 0) {
-      spawnMeteor();
-      meteorTimer = clamp(1.3 - elapsed * 0.012, 0.55, 1.3) + rand(0, 0.4);
+    // spawn timers — stop once the goal flag has appeared, so the final
+    // stretch to the finish line is a clear, hazard-free victory lap
+    if (!goal.spawned) {
+      meteorTimer -= dt;
+      if (meteorTimer <= 0) {
+        spawnMeteor();
+        meteorTimer = clamp(1.3 - elapsed * 0.012, 0.55, 1.3) + rand(0, 0.4);
+      }
+      starTimer -= dt;
+      if (starTimer <= 0) {
+        spawnStar();
+        starTimer = clamp(1.0 - elapsed * 0.008, 0.5, 1.0) + rand(0, 0.5);
+      }
     }
-    starTimer -= dt;
-    if (starTimer <= 0) {
-      spawnStar();
-      starTimer = clamp(1.0 - elapsed * 0.008, 0.5, 1.0) + rand(0, 0.5);
+
+    // goal flag
+    if (!goal.spawned && LEVEL_LENGTH - distance <= W + 80) {
+      goal.x = W + 80;
+      goal.y = groundLineY() - 95;
+      goal.spawned = true;
+    }
+    if (goal.spawned && !goal.reached) {
+      goal.x -= speed * dt;
+      if (goal.x <= player.x) {
+        goal.reached = true;
+        winGame();
+        return speed;
+      }
     }
 
     // meteors
@@ -786,8 +890,9 @@
     drawBackground(dt, bgSpeed);
     drawGround(dt, bgSpeed);
 
-    if (state === 'playing' || state === 'gameover') {
+    if (state === 'playing' || state === 'gameover' || state === 'win') {
       for (const m of meteors) drawMeteor(m);
+      drawGoal(goal);
       for (const s of collectStars) drawStarShape(s);
       drawParticles();
       const tilt = player.grounded ? 0 : clamp(player.vy * 0.0011, -0.5, 0.55);
