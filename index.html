@@ -293,11 +293,11 @@
   function applyScale() {
     uiScale = Math.max(0.42, Math.min(W / REF_WIDTH, 1.15));
     GROUND_HEIGHT = S(90);
-    FOOT_OFFSET = S(30);
+    FOOT_OFFSET = S(21);
     GRAVITY = S(2000);
     JUMP_VELOCITY = -S(700);
-    HIT_RADIUS = S(28);
-    RUN_TARGET_WIDTH = S(210);
+    HIT_RADIUS = S(20);
+    RUN_TARGET_WIDTH = S(150);
     BASE_SPEED = S(230);
     MAX_SPEED = S(620);
     SPEED_RAMP = S(2.1);
@@ -421,8 +421,42 @@
     saw_1: [0.5126, 0.4920], saw_2: [0.5056, 0.4904],
     saw_3: [0.4956, 0.4921], saw_4: [0.5020, 0.4905]
   };
+  const CRATE_FRAMES = ['crate_1', 'crate_2'];
+  // dedicated jump/fall poses (instead of just tilting the run sprite) so
+  // going airborne reads as an intentional pose, not an abrupt snap
+  const JUMP_FRAMES = ['jump'];
+  const JUMP_ANCHOR = { jump: [0.4994, 0.3067] };
+  const FALL_FRAMES = ['fall'];
+  const FALL_ANCHOR = { fall: [0.4730, 0.5838] };
+
+  // every non-cuy sprite below just needs to be drawn centred — build a
+  // [0.5,0.5] anchor map for each automatically instead of typing it out
+  function centerAnchors(names) {
+    const m = {};
+    for (const n of names) m[n] = [0.5, 0.5];
+    return m;
+  }
+  const OBSTACLE_TYPES = {
+    saw:   { frames: SAW_FRAMES, anchor: SAW_ANCHOR, anim: true, fps: 16, widthMul: 2.3 },
+    ice:   { frames: ['obs_ice'], anchor: centerAnchors(['obs_ice']), anim: false, widthMul: 2.7 },
+    spike: { frames: ['obs_spike'], anchor: centerAnchors(['obs_spike']), anim: false, widthMul: 2.7 },
+    lava:  { frames: ['obs_lava_1', 'obs_lava_2', 'obs_lava_3'], anchor: centerAnchors(['obs_lava_1', 'obs_lava_2', 'obs_lava_3']), anim: true, fps: 6, widthMul: 2.1 },
+    vine:  { frames: ['obs_vine_1', 'obs_vine_2', 'obs_vine_3'], anchor: centerAnchors(['obs_vine_1', 'obs_vine_2', 'obs_vine_3']), anim: false, widthMul: 3.6 }
+  };
+  const OBSTACLE_KINDS = Object.keys(OBSTACLE_TYPES);
+  const PLATFORM_SKINS = {
+    cloud: { frames: CLOUD_FRAMES, surfaceFrac: 0.78 },
+    crate: { frames: CRATE_FRAMES, surfaceFrac: 0.08 }
+  };
+  const PLATFORM_SKIN_NAMES = Object.keys(PLATFORM_SKINS);
+
   const sprites = {};
-  for (const name of [...RUN_FRAMES, ...SPIN_FRAMES, ...CLOUD_FRAMES, ...SAW_FRAMES]) {
+  for (const name of [
+    ...RUN_FRAMES, ...SPIN_FRAMES, ...CLOUD_FRAMES, ...SAW_FRAMES, ...CRATE_FRAMES,
+    ...JUMP_FRAMES, ...FALL_FRAMES,
+    'obs_ice', 'obs_spike', 'obs_lava_1', 'obs_lava_2', 'obs_lava_3',
+    'obs_vine_1', 'obs_vine_2', 'obs_vine_3'
+  ]) {
     const img = new Image();
     img.src = 'sprites/' + name + '.png';
     sprites[name] = img;
@@ -455,6 +489,12 @@
   }
   function drawSpin(frameIndex, x, y, tilt) {
     return drawSpriteFrame(SPIN_FRAMES, SPIN_ANCHOR, RUN_TARGET_WIDTH, frameIndex, x, y, tilt, false);
+  }
+  function drawJump(x, y) {
+    return drawSpriteFrame(JUMP_FRAMES, JUMP_ANCHOR, RUN_TARGET_WIDTH, 0, x, y, 0, false);
+  }
+  function drawFall(x, y) {
+    return drawSpriteFrame(FALL_FRAMES, FALL_ANCHOR, RUN_TARGET_WIDTH, 0, x, y, 0, false);
   }
 
   function drawRunnerFallback(x, y, tilt) {
@@ -662,6 +702,7 @@
   /* ---------- Spawning ---------- */
   function spawnMeteor() {
     const r = S(rand(20, 38));
+    const kind = OBSTACLE_KINDS[Math.floor(rand(0, OBSTACLE_KINDS.length))];
     const pointCount = 9 + Math.floor(rand(0, 3));
     const shape = [];
     for (let i = 0; i < pointCount; i++) {
@@ -671,7 +712,8 @@
     }
     meteors.push({
       x: W + r, y: groundLineY() - r * 0.7,
-      r, rot: 0, rotSpeed: rand(-0.8, 0.8),
+      r, kind, frameChoice: Math.floor(rand(0, 3)),
+      rot: 0, rotSpeed: rand(-0.8, 0.8),
       shape,
       craters: [
         { dx: rand(-0.32, 0.32), dy: rand(-0.32, 0.32), dr: rand(0.18, 0.3) },
@@ -691,8 +733,9 @@
   function spawnPlatform() {
     const width = S(rand(150, 230));
     const surfaceY = groundLineY() - S(rand(95, 150));
-    const cloudVariant = Math.floor(rand(0, CLOUD_FRAMES.length));
-    platforms.push({ x: W + width, width, standY: surfaceY - FOOT_OFFSET, surfaceY, cloudVariant });
+    const skin = PLATFORM_SKIN_NAMES[Math.floor(rand(0, PLATFORM_SKIN_NAMES.length))];
+    const variant = Math.floor(rand(0, PLATFORM_SKINS[skin].frames.length));
+    platforms.push({ x: W + width, width, standY: surfaceY - FOOT_OFFSET, surfaceY, skin, variant });
     if (Math.random() < 0.6) {
       collectStars.push({ x: W + width * 0.5, y: surfaceY - S(55), r: S(13), t: rand(0, 10) });
     }
@@ -763,14 +806,15 @@
 
   function drawPlatforms() {
     for (const p of platforms) {
-      const name = CLOUD_FRAMES[p.cloudVariant];
+      const skinCfg = PLATFORM_SKINS[p.skin] || PLATFORM_SKINS.cloud;
+      const name = skinCfg.frames[p.variant];
       const img = sprites[name];
       if (img && img.complete && img.naturalWidth) {
         const scale = p.width / img.naturalWidth;
         const w = p.width, h = img.naturalHeight * scale;
-        // clouds are puffy on top and flatter underneath, so land near the
-        // bottom of the sprite rather than its vertical centre
-        ctx.drawImage(img, p.x, p.surfaceY - h * 0.78, w, h);
+        // clouds are puffy on top with a flatter underside, while crates are
+        // a flat-topped box — each skin lands at a different point in its art
+        ctx.drawImage(img, p.x, p.surfaceY - h * skinCfg.surfaceFrac, w, h);
         continue;
       }
       // fallback procedural slab if the cloud sprite hasn't loaded yet
@@ -842,9 +886,10 @@
   }
 
   function drawMeteor(m) {
-    const diameter = m.r * 2.3; // a bit larger than the hit circle so the serrated teeth read clearly
-    const frameIdx = Math.floor(elapsed * 16);
-    if (drawSpriteFrame(SAW_FRAMES, SAW_ANCHOR, diameter, frameIdx, m.x, m.y, 0, false)) return;
+    const cfg = OBSTACLE_TYPES[m.kind] || OBSTACLE_TYPES.saw;
+    const diameter = m.r * cfg.widthMul; // bigger than the hit circle so the art reads clearly
+    const frameIdx = cfg.anim ? Math.floor(elapsed * cfg.fps) : m.frameChoice;
+    if (drawSpriteFrame(cfg.frames, cfg.anchor, diameter, frameIdx, m.x, m.y, 0, false)) return;
 
     // fallback procedural jagged rock, only used if the saw sprite hasn't loaded yet
     ctx.save();
@@ -1096,17 +1141,22 @@
       drawGoal(goal);
       for (const s of collectStars) drawStarShape(s);
       drawParticles();
-      const tilt = player.grounded ? 0 : clamp((player.vy / uiScale) * 0.0011, -0.5, 0.55);
       if (state === 'playing' && spinTimer > 0) {
         // curls into a little ball and rolls — played for a beat right after
         // grabbing a star, using the same rainbow-ring art as the flying loop
         const spinFrame = Math.floor(elapsed * 14);
-        if (!drawSpin(spinFrame, player.x, player.y, 0)) drawRunnerFallback(player.x, player.y, tilt);
+        if (!drawSpin(spinFrame, player.x, player.y, 0)) drawRunnerFallback(player.x, player.y, 0);
+      } else if (state === 'playing' && !player.grounded) {
+        // dedicated jump/fall poses instead of just tilting the run sprite —
+        // the art already carries the dynamic angle, so going airborne reads
+        // as an intentional pose instead of an abrupt snap
+        const ok = player.vy < 0 ? drawJump(player.x, player.y) : drawFall(player.x, player.y);
+        if (!ok) drawRunnerFallback(player.x, player.y, 0);
       } else {
         const fps = turboTimer > 0 ? RUN_FPS_TURBO : RUN_FPS;
         const frameIndex = Math.floor(elapsed * fps);
-        if (!drawRunner(frameIndex, player.x, player.y, tilt, state === 'gameover')) {
-          drawRunnerFallback(player.x, player.y, tilt);
+        if (!drawRunner(frameIndex, player.x, player.y, 0, state === 'gameover')) {
+          drawRunnerFallback(player.x, player.y, 0);
         }
       }
     } else {

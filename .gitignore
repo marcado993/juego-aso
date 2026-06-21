@@ -2,8 +2,6 @@ cortar*.png
 anchors.json
 .claude/
 sprites/fly_*.png
-sprites/jump.png
-sprites/fall.png
 sprites/damage_*.png
 sprites/idle_*.png
 sprites/turbo_*.png
