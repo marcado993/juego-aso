@@ -407,10 +407,15 @@
     run_4: [0.5159, 0.4584], run_5: [0.5178, 0.4447], run_6: [0.5327, 0.4419]
   };
   const SPIN_FRAMES = ['spin_1', 'spin_2', 'spin_3', 'spin_4'];
+  // anchored at the bottom edge (not the body centroid like the run frames)
+  // so the curled-up ball touches the ground at the same height the runner's
+  // feet do — using the centroid here made the ball float ~8px above the
+  // ground mid-spin, then visibly drop back down once the spin ended
   const SPIN_ANCHOR = {
-    spin_1: [0.4480, 0.5887], spin_2: [0.3848, 0.5366],
-    spin_3: [0.2443, 0.5877], spin_4: [0.4262, 0.5222]
+    spin_1: [0.4480, 0.97], spin_2: [0.3848, 0.97],
+    spin_3: [0.2443, 0.97], spin_4: [0.4262, 0.97]
   };
+  const SPIN_TARGET_WIDTH_MUL = 0.65; // spin art is ~1:1, run art is ~2:1 wide — scale down so the ball isn't twice the runner's height
   const CLOUD_FRAMES = ['cloud_1', 'cloud_2', 'cloud_3', 'cloud_4'];
   const CLOUD_ANCHOR = {
     cloud_1: [0.5062, 0.5496], cloud_2: [0.5059, 0.5497],
@@ -488,7 +493,7 @@
     return drawSpriteFrame(RUN_FRAMES, RUN_ANCHOR, RUN_TARGET_WIDTH, frameIndex, x, y, tilt, hit);
   }
   function drawSpin(frameIndex, x, y, tilt) {
-    return drawSpriteFrame(SPIN_FRAMES, SPIN_ANCHOR, RUN_TARGET_WIDTH, frameIndex, x, y, tilt, false);
+    return drawSpriteFrame(SPIN_FRAMES, SPIN_ANCHOR, RUN_TARGET_WIDTH * SPIN_TARGET_WIDTH_MUL, frameIndex, x, y, tilt, false);
   }
   function drawJump(x, y) {
     return drawSpriteFrame(JUMP_FRAMES, JUMP_ANCHOR, RUN_TARGET_WIDTH, 0, x, y, 0, false);
