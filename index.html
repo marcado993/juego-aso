@@ -404,9 +404,12 @@
   // cyber/circuit-board costume (run from cortar6.png) — green PCB traces,
   // binary digits and little data-gem icons instead of the old pink trail
   const RUN_FRAMES = ['run_1', 'run_2', 'run_3', 'run_4', 'run_5', 'run_6'];
+  // all 6 frames now share one uniform canvas size (467x279) instead of each
+  // being tight-cropped to its own pose — that's what caused the run cycle
+  // to visibly grow/shrink frame to frame instead of holding a steady size
   const RUN_ANCHOR = {
-    run_1: [0.5135, 0.5795], run_2: [0.5153, 0.4851], run_3: [0.5189, 0.5526],
-    run_4: [0.5165, 0.5725], run_5: [0.5180, 0.5682], run_6: [0.5200, 0.4708]
+    run_1: [0.5102, 0.5732], run_2: [0.5142, 0.5472], run_3: [0.5180, 0.5581],
+    run_4: [0.5142, 0.5745], run_5: [0.5143, 0.5733], run_6: [0.5365, 0.5761]
   };
   const SPIN_FRAMES = ['spin_1', 'spin_2', 'spin_3', 'spin_4'];
   // anchored at the bottom edge (not the body centroid like the run frames)
@@ -433,8 +436,14 @@
   // going airborne reads as an intentional pose, not an abrupt snap
   const JUMP_FRAMES = ['jump'];
   const JUMP_ANCHOR = { jump: [0.4720, 0.3954] };
+  // jump/fall art is much taller relative to its width than the run frames
+  // (diagonal pose + long trail), so scaling it to the same width as run
+  // rendered it roughly 2x the runner's height — these bring it back down
+  // to a comparable size while still reading as a bigger, dynamic pose
+  const JUMP_TARGET_WIDTH_MUL = 0.68;
   const FALL_FRAMES = ['fall'];
   const FALL_ANCHOR = { fall: [0.4694, 0.5338] };
+  const FALL_TARGET_WIDTH_MUL = 0.51;
 
   // every non-cuy sprite below just needs to be drawn centred — build a
   // [0.5,0.5] anchor map for each automatically instead of typing it out
@@ -452,7 +461,7 @@
   };
   const OBSTACLE_KINDS = Object.keys(OBSTACLE_TYPES);
   const PLATFORM_SKINS = {
-    cloud: { frames: CLOUD_FRAMES, surfaceFrac: 0.78 },
+    cloud: { frames: CLOUD_FRAMES, surfaceFrac: 0.45 }, // higher up — was sinking the runner into the puffy underside
     crate: { frames: CRATE_FRAMES, surfaceFrac: 0.08 }
   };
   const PLATFORM_SKIN_NAMES = Object.keys(PLATFORM_SKINS);
@@ -498,10 +507,10 @@
     return drawSpriteFrame(SPIN_FRAMES, SPIN_ANCHOR, RUN_TARGET_WIDTH * SPIN_TARGET_WIDTH_MUL, frameIndex, x, y, tilt, false);
   }
   function drawJump(x, y) {
-    return drawSpriteFrame(JUMP_FRAMES, JUMP_ANCHOR, RUN_TARGET_WIDTH, 0, x, y, 0, false);
+    return drawSpriteFrame(JUMP_FRAMES, JUMP_ANCHOR, RUN_TARGET_WIDTH * JUMP_TARGET_WIDTH_MUL, 0, x, y, 0, false);
   }
   function drawFall(x, y) {
-    return drawSpriteFrame(FALL_FRAMES, FALL_ANCHOR, RUN_TARGET_WIDTH, 0, x, y, 0, false);
+    return drawSpriteFrame(FALL_FRAMES, FALL_ANCHOR, RUN_TARGET_WIDTH * FALL_TARGET_WIDTH_MUL, 0, x, y, 0, false);
   }
 
   function drawRunnerFallback(x, y, tilt) {
@@ -550,8 +559,11 @@
   // the base ground, or nothing (a pit — keep falling). Platforms win ties
   // over pits since they never legitimately overlap in normal spawning.
   function getFloorAt(x) {
+    // landing zone is a bit wider than the visible platform so a jump that's
+    // only slightly short/long still catches the edge instead of whiffing it
+    const margin = S(18);
     for (const p of platforms) {
-      if (x >= p.x && x <= p.x + p.width) return p.standY;
+      if (x >= p.x - margin && x <= p.x + p.width + margin) return p.standY;
     }
     for (const p of pits) {
       if (x >= p.x && x <= p.x + p.width) return null;
