@@ -427,9 +427,13 @@
     cloud_3: [0.5016, 0.5503], cloud_4: [0.5039, 0.5534]
   };
   const SAW_FRAMES = ['saw_1', 'saw_2', 'saw_3', 'saw_4'];
+  // re-extracted onto one shared canvas size (234x217) with a wider grey
+  // cutoff — the old crop left a faint rectangular "card border" baked into
+  // every frame, and each frame's own tight-crop size differed enough to
+  // make the spin look like it was growing/shrinking instead of just spinning
   const SAW_ANCHOR = {
-    saw_1: [0.5126, 0.4920], saw_2: [0.5056, 0.4904],
-    saw_3: [0.4956, 0.4921], saw_4: [0.5020, 0.4905]
+    saw_1: [0.5148, 0.4563], saw_2: [0.5055, 0.4550],
+    saw_3: [0.4957, 0.4551], saw_4: [0.5058, 0.4535]
   };
   const CRATE_FRAMES = ['crate_1', 'crate_2'];
   // dedicated jump/fall poses (instead of just tilting the run sprite) so
