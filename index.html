@@ -401,10 +401,12 @@
   // consistent with the rest of the brand art, plus a "curl into a ball and
   // roll" cycle (the same rainbow-ring art used for flying loops) played
   // whenever a star is collected.
+  // cyber/circuit-board costume (run from cortar6.png) — green PCB traces,
+  // binary digits and little data-gem icons instead of the old pink trail
   const RUN_FRAMES = ['run_1', 'run_2', 'run_3', 'run_4', 'run_5', 'run_6'];
   const RUN_ANCHOR = {
-    run_1: [0.5134, 0.4578], run_2: [0.5149, 0.4378], run_3: [0.5227, 0.4345],
-    run_4: [0.5159, 0.4584], run_5: [0.5178, 0.4447], run_6: [0.5327, 0.4419]
+    run_1: [0.5135, 0.5795], run_2: [0.5153, 0.4851], run_3: [0.5189, 0.5526],
+    run_4: [0.5165, 0.5725], run_5: [0.5180, 0.5682], run_6: [0.5200, 0.4708]
   };
   const SPIN_FRAMES = ['spin_1', 'spin_2', 'spin_3', 'spin_4'];
   // anchored at the bottom edge (not the body centroid like the run frames)
@@ -412,8 +414,8 @@
   // feet do — using the centroid here made the ball float ~8px above the
   // ground mid-spin, then visibly drop back down once the spin ended
   const SPIN_ANCHOR = {
-    spin_1: [0.4480, 0.97], spin_2: [0.3848, 0.97],
-    spin_3: [0.2443, 0.97], spin_4: [0.4262, 0.97]
+    spin_1: [0.4873, 0.97], spin_2: [0.5107, 0.97],
+    spin_3: [0.5160, 0.97], spin_4: [0.4631, 0.97]
   };
   const SPIN_TARGET_WIDTH_MUL = 0.65; // spin art is ~1:1, run art is ~2:1 wide — scale down so the ball isn't twice the runner's height
   const CLOUD_FRAMES = ['cloud_1', 'cloud_2', 'cloud_3', 'cloud_4'];
@@ -430,9 +432,9 @@
   // dedicated jump/fall poses (instead of just tilting the run sprite) so
   // going airborne reads as an intentional pose, not an abrupt snap
   const JUMP_FRAMES = ['jump'];
-  const JUMP_ANCHOR = { jump: [0.4994, 0.3067] };
+  const JUMP_ANCHOR = { jump: [0.4720, 0.3954] };
   const FALL_FRAMES = ['fall'];
-  const FALL_ANCHOR = { fall: [0.4730, 0.5838] };
+  const FALL_ANCHOR = { fall: [0.4694, 0.5338] };
 
   // every non-cuy sprite below just needs to be drawn centred — build a
   // [0.5,0.5] anchor map for each automatically instead of typing it out
@@ -1011,6 +1013,13 @@
       if (player.grounded && Math.random() < dt * 18) {
         spawnParticles(player.x + rand(-10, 10), groundLineY() - 4, '#5cf0ff', 1, 60);
       }
+    }
+    // small green circuit-spark trail off the runner's back at all times —
+    // keeps the screen feeling alive between obstacles, matches the new
+    // cyber costume, and gets brighter/denser during turbo for extra punch
+    if (Math.random() < dt * (turboTimer > 0 ? 26 : 9)) {
+      const sparkColor = turboTimer > 0 ? '#5cf0ff' : '#3ddc6e';
+      spawnParticles(player.x - S(rand(15, 35)), player.y + rand(-S(15), S(15)), sparkColor, 1, 45);
     }
 
     // spawn timers — stop once the goal flag has appeared, so the final
